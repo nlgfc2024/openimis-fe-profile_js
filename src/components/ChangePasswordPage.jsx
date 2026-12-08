@@ -1,6 +1,5 @@
 import React, { useState, useMemo } from "react";
 import { connect } from "react-redux";
-import { injectIntl } from "react-intl";
 
 import { Box, Button, Paper, Typography, Grid } from "@mui/material";
 import { styled } from "@mui/material/styles";
@@ -12,18 +11,19 @@ import {
   useAuthentication,
   withHistory,
   withModulesManager,
+  injectIntl,
 } from "@openimis/fe-core";
 
 const StyledPage = styled(Box)(({ theme }) => ({
-  ...theme.page ?? {},
+  ...(theme.page ?? {}),
 }));
 
 const StyledPaper = styled(Paper)(({ theme }) => ({
-  ...theme.paper?.paper ?? {},
+  ...(theme.paper?.paper ?? {}),
 }));
 
 const StyledTitle = styled(Typography)(({ theme }) => ({
-  ...theme.paper?.title ?? {},
+  ...(theme.paper?.title ?? {}),
 }));
 
 const ChangePasswordPage = (props) => {
@@ -47,19 +47,36 @@ const ChangePasswordPage = (props) => {
       }
     }
   `,
-    { wait: false }
+    // The label is what the journal entry shows. The mutation runs inline and
+    // answers with its own success flag, so fe-core journals it as finished
+    // rather than adding a pending entry it would then poll for ever.
+    { wait: false, clientMutationLabel: formatMessage("mutationLabel") }
   );
 
   const onSubmit = async (e) => {
     e.preventDefault();
     if (isValid) {
       setError(null);
-      const result = await mutate({
-        oldPassword: formValues.oldPassword,
-        newPassword: formValues.password,
-      });
+      let result;
+      try {
+        result = await mutate({
+          oldPassword: formValues.oldPassword,
+          newPassword: formValues.password,
+        });
+      } catch {
+        // Refused by the server: already journalled, the page only has to say it failed.
+      }
 
-      setError(result.changePassword?.error);
+      const failure = result?.changePassword?.success
+        ? null
+        : result?.changePassword?.error || formatMessage("error");
+      setError(failure);
+      if (!failure) {
+        // Confirmation itself is not this page's job: the mutation is journalled
+        // like any other and the journal raises the notice. Leaving the user on
+        // a form still holding both passwords is, hence the navigation.
+        props.history.push("/");
+      }
     }
   };
 
@@ -69,7 +86,9 @@ const ChangePasswordPage = (props) => {
         <StyledTitle variant="h6">
           {formatMessage("title")}
         </StyledTitle>
-        <Box padding="10px">
+        <Box sx={{
+          padding: "10px"
+        }}>
           <form onSubmit={onSubmit}>
             <Grid container spacing={2}>
               <Grid size={4}>
@@ -104,12 +123,16 @@ const ChangePasswordPage = (props) => {
               </Grid>
               {formValues.password !== formValues.confirmPassword && formValues.confirmPassword && formValues.password && (
                 <Grid size={12}>
-                  <Box color="error.main">{formatMessage("notEqualError")}</Box>
+                  <Box sx={{
+                    color: "error.main"
+                  }}>{formatMessage("notEqualError")}</Box>
                 </Grid>
               )}
               {error && (
                 <Grid size={12}>
-                  <Box color="error.main">{error}</Box>
+                  <Box sx={{
+                    color: "error.main"
+                  }}>{error}</Box>
                 </Grid>
               )}
               <Grid>
